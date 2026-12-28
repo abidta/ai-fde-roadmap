@@ -1,0 +1,10 @@
+[
+ {"id":"returns","title":"Returns policy","text":"Unused items can be returned within 30 days of delivery for a full refund. The customer pays return shipping unless the item arrived damaged. Sale items are final and cannot be returned."},
+ {"id":"damage","title":"Damaged on arrival","text":"If a parcel arrives broken, the customer should send a photo within 7 days. We ship a replacement at no cost and do not require the broken item back."},
+ {"id":"shipping","title":"Shipping times","text":"Standard delivery takes 3 to 5 working days. Express delivery takes 1 working day if ordered before 14:00. We do not deliver on public holidays."},
+ {"id":"warranty","title":"Warranty","text":"Electrical products carry a 24 month warranty covering manufacturing faults. Limescale build-up and accidental damage are excluded."},
+ {"id":"e42","title":"Error code E42","text":"Error E42 on model KX-200 means the lid sensor is blocked. Unplug the kettle, wipe the sensor with a dry cloth and restart. If E42 returns, open a warranty claim."},
+ {"id":"e17","title":"Error code E17","text":"Error E17 on model KX-200 means the heating element overheated. Leave the kettle to cool for 20 minutes with the lid open, then restart."},
+ {"id":"payment","title":"Payment methods","text":"We accept cards, bank transfer and gift cards. Refunds go to the original payment method and take 5 to 10 working days to appear."},
+ {"id":"address","title":"Changing an address","text":"The delivery address can be changed until the order is dispatched. After dispatch, contact the carrier directly with the tracking number."}
+]
