@@ -1,16 +1,44 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: pytest -q
-      - run: python -m capstone.evals.run
+      - name: Evals
+        shell: bash
+        run: |
+          set -o pipefail
+          { echo '### Capstone evals'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          python -m capstone.evals.run | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f capstone/Dockerfile -t copperpot .
+      - name: Start it and ask a question
+        run: |
+          docker run -d --name app -p 8000:8000 -e CUSTOMER_TOKENS=tok1:c1 copperpot
+          for _ in $(seq 20); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf localhost:8000/tickets -H "Authorization: Bearer tok1" \
+            -H "Content-Type: application/json" -d '{"message": "refund A-1001"}' | grep '"refunded"'
+      - if: failure()
+        run: docker logs app

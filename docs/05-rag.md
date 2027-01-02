@@ -38,6 +38,30 @@ flowchart LR
 
 **Answer.** Tell the model to use only the documents, cite them, and say when the answer is not there. Then check the citations in code, as the lab does.
 
+### Sample: splitting by heading
+
+```python
+def split_by_heading(title: str, markdown: str) -> list[str]:
+    chunks, heading, lines = [], "", []
+    for line in [*markdown.splitlines(), "## "]:      # the extra heading flushes the last part
+        if line.startswith("## "):
+            if body := " ".join(lines).strip():
+                chunks.append(f"{title} > {heading}: {body}" if heading else f"{title}: {body}")
+            heading, lines = line[3:], []
+        else:
+            lines.append(line)
+    return chunks
+
+
+policy = "## Returns\nThe limit is 30 days.\n## Repairs\nThe limit is 24 months."
+assert split_by_heading("Kettle policy", policy) == [
+    "Kettle policy > Returns: The limit is 30 days.",
+    "Kettle policy > Repairs: The limit is 24 months.",
+]
+```
+
+**Scenario.** Split by length alone, both pieces say "The limit is...". A customer asks about returns and may be told 24 months. With the title and heading attached, each piece explains itself. Before tuning the search, print 20 random chunks and read them. If you cannot tell what a chunk is about, neither can the search.
+
 ## What the evidence says
 
 [Anthropic's tests](https://www.anthropic.com/engineering/contextual-retrieval) measured how often the right passage was missing from the top 20 results:
@@ -53,15 +77,19 @@ Read this carefully. It is a vendor's test, and it measures *retrieval*, not cor
 
 Hybrid is a good starting point, not a law. In one [Microsoft forum report](https://learn.microsoft.com/en-us/answers/questions/5780377/semantic-ranker-is-a-documented-limitation-with-ve), adding hybrid search and reranking made a user's results worse.
 
-**The lab shows the same thing.** On its 11 questions:
+**The lab shows a small version of this.** On its 11 questions:
 
 | Method | Right document first | In the top 3 |
 |---|---|---|
-| Keyword | 0.64 | 0.73 |
+| Keyword | 0.64 | 0.64 |
 | Vector | 0.91 | 0.91 |
-| Hybrid | 0.64 | 0.82 |
+| Hybrid | 0.82 | 0.82 |
 
-Three questions contain misspellings, which keyword search cannot match. Its near-random ranking then drags the hybrid down. The test set is tiny and the embedding is a toy, so this says nothing general about hybrid search. It says you must measure on your own data.
+Hybrid beats keyword search here but loses to vector search. One question explains the gap: "waranty on electricals". The only word keyword search recognises is "on", so it confidently ranks documents that happen to contain "on". Hybrid search trusts that vote.
+
+Ignoring common words like "on" would help, and exercise 3 lets you test it. The test set is tiny and the embedding is a toy, so this says nothing general about hybrid search. It says you should measure on your own data and look at the individual failures.
+
+An earlier version of this lab gave hybrid a score of only 0.64, because of a bug. [Chapter 14](14-reviewing-prs.md#case-5-a-test-that-taught-the-wrong-thing) explains what happened.
 
 ## Measure retrieval on its own
 
@@ -97,7 +125,7 @@ Apply access rules **inside the search**, using the logged-in user's identity. N
 
 1. Add five questions to `GOLDEN` that use different words from the documents. Which method suffers?
 2. Replace `TrigramEmbeddings` with a real embedding model. How do the numbers change?
-3. Give keyword and vector search different weights in `hybrid`. Can you beat vector alone? Test on questions you did not tune on.
+3. Make `tokens` skip common words such as "on", "is" and "the", or give the two searches different weights. Can you beat vector alone? Test on questions you did not tune on.
 4. Add a question with no answer in the documents. What does a live model do?
 
 **You are ready to move on when** you can tell from data whether a wrong answer came from search or from the model.

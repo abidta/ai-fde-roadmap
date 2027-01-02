@@ -82,6 +82,8 @@ def pay(state):                             # act in a later node, with an idemp
 
 Also, do not wrap `interrupt()` in a broad `try/except`. It works by raising an exception, and you would swallow it.
 
+Saving a request *before* `interrupt()` is fine if repeating it changes nothing. The capstone does this to list what is waiting for a manager.
+
 Separate nodes are not enough alone. If the process dies after paying but before saving, the node runs again. The database key in Lab 6 is what makes payment happen once.
 
 ## Durability and failure
@@ -116,6 +118,7 @@ They mostly agree. **Use several agents for independent reading. Use one writer 
 
 - Using a graph for three steps that a plain function could do
 - Storing large files in state, which is saved at every step. Store a reference
+- Running the same `thread_id` twice at once. Lock it first, as the capstone does
 - Reusing a `thread_id` between customers, which leaks one's data to another
 
 ## Exercises

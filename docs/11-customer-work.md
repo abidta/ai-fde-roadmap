@@ -31,6 +31,15 @@ An insurer says: "We need a chatbot for claims."
 
 No chatbot. Smaller, safer and easier to measure.
 
+Two more, in the same style:
+
+| They asked for | What you saw | What you built first |
+|---|---|---|
+| A law firm: "summarise our contracts" | Lawyers reread whole contracts to find three clauses | A table of those three clauses, each linked to its page |
+| A warehouse: "predict late deliveries" | Staff already knew which were late. Nobody told the customer | An automatic message when a delivery is marked late. No AI needed |
+
+The second is still a success. Solving the problem without AI earns trust for the next project, and it is often the right answer.
+
 ## Choosing the first use case
 
 Score each candidate from 1 to 5:

@@ -3,6 +3,8 @@ name = "ai-fde-roadmap"
 version = "0.1.0"
 description = "Learn LangChain, LangGraph and forward deployed engineering by building"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "langchain[mcp]>=1.7,<2",
     "langgraph>=1.3,<2",
@@ -19,11 +21,11 @@ dependencies = [
 dev = ["pytest>=9", "httpx>=0.27", "ruff>=0.6"]
 
 [build-system]
-requires = ["setuptools>=70"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["labs", "labs.data", "capstone", "capstone.evals"]
+packages = ["examples", "labs", "labs.data", "capstone", "capstone.evals"]
 
 [tool.setuptools.package-data]
 "labs.data" = ["*.json"]

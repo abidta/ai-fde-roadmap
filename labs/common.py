@@ -22,6 +22,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from langchain_core.runnables import Runnable
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 load_dotenv()
@@ -76,6 +77,17 @@ def get_model(policy: Policy) -> BaseChatModel:
     if is_live():
         return init_chat_model(os.environ["MODEL"])
     return ScriptedModel(policy=policy)
+
+
+def structured(model: BaseChatModel, schema: type) -> Runnable:
+    """Ask for output that matches a schema.
+
+    json_schema is the provider's own structured-output feature. The alternative, forcing
+    a tool call, is not supported by some newer models, which can then reply with text.
+    """
+    if isinstance(model, ScriptedModel):
+        return model.with_structured_output(schema)
+    return model.with_structured_output(schema, method="json_schema")
 
 
 def banner(title: str) -> None:

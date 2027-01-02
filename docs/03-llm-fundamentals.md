@@ -31,6 +31,33 @@ A useful order for a prompt:
 
 **Real example.** AppFolio built a copilot for property managers. LangChain reports that choosing relevant examples for each request, known as dynamic few-shot prompting, raised its text-to-data accuracy [from about 40% to about 80%](https://www.langchain.com/blog/customers-appfolio). The figure is the company's own. The gain came from better context, not a new framework or a bigger model.
 
+### Sample: choosing examples for each request
+
+```python
+EXAMPLES = [
+    {"ask": "tenants with overdue rent", "query": "rent.status = 'overdue'"},
+    {"ask": "leases ending next month", "query": "lease.end < month(+1)"},
+    {"ask": "open repair requests", "query": "repair.status = 'open'"},
+]
+
+
+def pick(question: str, k: int = 1) -> list[dict]:
+    words = set(question.lower().split())
+    return sorted(EXAMPLES, key=lambda e: -len(words & set(e["ask"].split())))[:k]
+
+
+def build_prompt(question: str) -> str:
+    shots = "\n".join(f"Q: {e['ask']}\nA: {e['query']}" for e in pick(question))
+    return f"Write a query.\n\n{shots}\n\nQ: {question}\nA:"
+
+
+assert "overdue" in build_prompt("which tenants have overdue rent")
+```
+
+Counting shared words is enough to show the idea. Real systems use embedding search. The structure stays the same: keep a library of good examples and send only the closest few.
+
+**Scenario.** You have 200 correct examples. Sending all of them costs money on every request and buries the relevant ones. Sending the best five is cheaper and usually clearer. Each failure you fix becomes example 201, so the system improves without a new prompt.
+
 ## Structured output
 
 Software cannot act on a paragraph. Ask for a schema:

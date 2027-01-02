@@ -14,7 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import RetryPolicy, Send
 from pydantic import BaseModel
 
-from labs.common import banner, call, get_model
+from labs.common import banner, call, get_model, structured
 
 CONTRACT = """1. Either party may terminate with 30 days written notice.
 2. The supplier's liability is unlimited.
@@ -54,7 +54,7 @@ def fan_out(state: State) -> list[Send]:
 
 
 def review(job: WorkerInput) -> dict:
-    model = get_model(policy).with_structured_output(Finding)
+    model = structured(get_model(policy), Finding)
     return {"findings": [model.invoke([HumanMessage(f"Clause {job['number']}: {job['text']}\nIs it risky for the supplier?")])]}
 
 

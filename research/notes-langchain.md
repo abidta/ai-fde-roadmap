@@ -1,7 +1,7 @@
 # LangChain / LangGraph / MCP stack, state as of 2026-12-28
 
 **Evidence labels.** [R] = read directly (page or raw source). [S] = search snippet/summary only, treat as weaker. [T] = tested by running the packages locally on 2026-12-28 (Python 3.13, fake models, no API keys).
-docs.langchain.com, modelcontextprotocol.io, academy.langchain.com, www.langchain.com and octomind.dev were blocked by the session network. Docs and spec were read from their official GitHub source files (raw.githubusercontent.com); those URLs are cited. GitHub Releases pages were not readable (API gated), so version history comes from the docs changelog, which lists notable releases only.
+docs.langchain.com, modelcontextprotocol.io, academy.langchain.com, www.langchain.com and octomind.dev could not be opened from the research environment. Docs and spec were read from their official GitHub source files (raw.githubusercontent.com); those URLs are cited. GitHub Releases pages were not readable (API gated), so version history comes from the docs changelog, which lists notable releases only.
 
 Shorthand base for docs source: `https://raw.githubusercontent.com/langchain-ai/docs/main/src/` (public page = `https://docs.langchain.com/` + path, with `/oss/python/...`).
 
@@ -81,7 +81,7 @@ Docs frame them as framework (LangChain), runtime (LangGraph) and harness (Deep 
 - Newer names: LangSmith Managed Agents (hosted Deep Agents) — [products page source](https://raw.githubusercontent.com/langchain-ai/docs/main/src/oss/concepts/products.mdx); LangSmith Fleet (no-code) — [fleet source](https://raw.githubusercontent.com/langchain-ai/docs/main/src/langsmith/fleet/index.mdx); LangSmith Engine (finds issues in traces, proposes fixes) — [LangGraph overview source](https://raw.githubusercontent.com/langchain-ai/docs/main/src/oss/langgraph/overview.mdx) [R]
 
 ### Inferences
-- Suggested wording for the repo: "LangSmith Agent Server hosting (previously LangSmith Deployment, before that LangGraph Platform)".
+- Clearest wording: "LangSmith Agent Server hosting (previously LangSmith Deployment, before that LangGraph Platform)".
 - Learning order: plain SDK loop, then `create_agent`, then StateGraph, then Deep Agents.
 
 ### Gaps
@@ -93,7 +93,7 @@ Docs frame them as framework (LangChain), runtime (LangGraph) and harness (Deep 
 Latest spec is 2026-07-28 and is stateless. `mcp` 2.x renames `FastMCP` to `MCPServer`. `langchain-mcp-adapters` is unmaintained and cannot be installed with `mcp` 2.x; use `langchain[mcp]`.
 
 ### Cited Findings
-**Install conflict (important for the repo)**
+**Install conflict **
 - `langchain-mcp-adapters` 0.3.2 (last upload 2026-08-06) requires `mcp<2.0.0` — [PyPI](https://pypi.org/project/langchain-mcp-adapters/) [R]; pip returns ResolutionImpossible with `mcp==2.4.1` [T]
 - Its README: "This repository is no longer actively maintained", pointing to `langchain.mcp` — [README](https://raw.githubusercontent.com/langchain-ai/langchain-mcp-adapters/main/README.md) [R]
 - `langchain[mcp]` 1.7.1 pulls fastmcp 4.2.11 and installs with mcp 2.4.1 [T] — [PyPI langchain](https://pypi.org/project/langchain/)

@@ -2,7 +2,8 @@
 
 Learn LangChain, LangGraph and the rest of the modern agent stack, and turn that into the skills a **forward deployed engineer (FDE)** needs: an engineer who builds production software inside a customer's real environment.
 
-- **12 chapters**, each with an explanation, real cases, common mistakes and exercises
+- **14 chapters** with explanations, sample code, scenarios, common mistakes and exercises
+- **6 worked examples** of customer problems, from invoices to outages, with complete code
 - **10 runnable labs** and a **tested capstone**, all free to run with no API key
 - **Research with sources**, including how strong each source is
 
@@ -48,15 +49,22 @@ The labs were tested in offline mode only. Expect live output to be worded diffe
 | 10 | [Production](docs/10-production.md) | [capstone](capstone/README.md) |
 | 11 | [Working with customers](docs/11-customer-work.md) | [templates](templates/) |
 | 12 | [Portfolio and interviews](docs/12-portfolio-and-interviews.md) | |
+| 13 | [Worked examples](docs/13-worked-examples.md) | [six programs](examples/) |
+| 14 | [Reviewing AI pull requests](docs/14-reviewing-prs.md) | |
 
 ## Repo layout
 
 ```
 ROADMAP.md     the plan, phase by phase, with checkpoints
-docs/          the 12 chapters
+docs/          the 14 chapters
 labs/          runnable lessons: python -m labs.<name>
+examples/      six customer scenarios: python -m examples.<name>
 capstone/      a support agent with an API, approvals, evals and a Dockerfile
 templates/     documents for customer work: discovery, scope, eval plan, runbook, handoff
 research/      findings and source notes behind the roadmap
-tests/         tests for every lab and the capstone
+tests/         tests for the labs, examples, capstone and the code in the chapters
 ```
+
+## License
+
+[MIT](LICENSE). You may use, change and share this, including commercially, if you keep the license notice.

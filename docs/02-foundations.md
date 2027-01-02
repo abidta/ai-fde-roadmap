@@ -58,6 +58,45 @@ You will spend more time on access than on prompts.
 
 **Example.** Your agent creates a support ticket. The request times out, but the ticket was created. A blind retry makes a second one. The fix is an idempotency key, not a better prompt. [Lab 6](../labs/lab06_human_approval.py) builds this.
 
+### Sample: retries that behave
+
+```python
+import random
+import time
+
+
+class Temporary(Exception):
+    """429, 503 or a timeout: worth trying again."""
+
+
+def with_retries(action, tries=4, base=0.5, sleep=time.sleep):
+    for attempt in range(tries):
+        try:
+            return action()
+        except Temporary:
+            if attempt == tries - 1:
+                raise
+            # Up to 0.5s, 1s, 2s... The randomness stops 100 clients retrying together.
+            sleep(random.uniform(0, base * 2**attempt))
+
+
+answers = iter([Temporary(), Temporary(), "ok"])
+
+
+def flaky():
+    result = next(answers)
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+assert with_retries(flaky, sleep=lambda seconds: None) == "ok"
+```
+
+Any other exception, such as a wrong password, is not caught and fails at once. Passing `sleep` in as an argument means the test finishes immediately.
+
+**Scenario.** A nightly job calls a customer's stock system at 02:00, just as its backup makes it slow. Without retries the job fails twice a week. With immediate retries it sends four times the traffic to a system that is already struggling. Waiting longer each time solves both.
+
 ## SQL
 
 Customer data lives in databases. Be fluent in joins, `GROUP BY`, common table expressions, window functions and `EXPLAIN`.

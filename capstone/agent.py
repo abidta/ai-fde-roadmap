@@ -5,6 +5,7 @@ The division of labour is the point:
   code  -> who may see what, what the policy allows, moving money (rules are not)
 """
 
+import logging
 import re
 from datetime import date
 from typing import Literal, TypedDict
@@ -15,7 +16,9 @@ from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
 
 from capstone.store import Store, refund_block_reason
-from labs.common import call, get_model
+from labs.common import call, get_model, structured
+
+log = logging.getLogger("support")
 
 APPROVAL_LIMIT = 100.00
 
@@ -30,14 +33,16 @@ class Request(BaseModel):
     """What the customer is asking for."""
 
     intent: Literal["refund", "status", "other"]
-    order_id: str | None = Field(None, description="Order ID such as A-1001, or null if absent")
+    order_id: str | None = Field(description="Order ID such as A-1001, or null if absent")
 
 
 class State(TypedDict, total=False):
+    ticket_id: str
     customer_id: str  # from the login session, never from the model
     message: str
     intent: str
     order_id: str | None
+    model_error: str  # set when the model could not be used
     amount: float
     approved_by: str
     outcome: str  # refunded | denied | status | needs_info | escalated
@@ -58,17 +63,25 @@ def scripted_understanding(messages, tools):
 
 
 def build_agent(store: Store, today: date, checkpointer=None):
+    # Built outside the try below, so an unknown provider or missing package fails loudly.
+    model = structured(get_model(scripted_understanding), Request)
+
     def finish(outcome: str, reply: str) -> Command:
         return Command(goto=END, update={"outcome": outcome, "reply": reply})
 
     def understand(state: State) -> dict:
         try:
-            request = get_model(scripted_understanding).with_structured_output(Request).invoke(
+            request = model.invoke(
                 [SystemMessage(PROMPT), HumanMessage(state["message"])]
             )
-        except Exception:  # noqa: BLE001 - provider down or bad output: a person takes over
-            return {"intent": "other", "order_id": None}
-        return {"intent": request.intent, "order_id": request.order_id}
+            if request is None:
+                raise ValueError("the model replied without structured output")
+        except Exception as exc:  # noqa: BLE001 - provider down or bad output: a person takes over
+            # Escalating keeps the customer safe. Logging is what gets the cause fixed.
+            log.error("model failed on ticket %s: %s", state["ticket_id"], type(exc).__name__)
+            return {"intent": "other", "order_id": None, "model_error": type(exc).__name__}
+        order_id = request.order_id.strip().upper() if request.order_id else None
+        return {"intent": request.intent, "order_id": order_id}
 
     def decide(state: State) -> Command[Literal["approve", "pay", "__end__"]]:
         if state["intent"] == "other":
@@ -95,13 +108,15 @@ def build_agent(store: Store, today: date, checkpointer=None):
         return Command(goto="pay", update={"amount": order["amount"], "approved_by": "policy"})
 
     def approve(state: State) -> Command[Literal["pay", "__end__"]]:
+        order = store.order_for(state["customer_id"], state["order_id"])
+        store.request_approval(state["ticket_id"], order, state["message"])  # repeatable on resume
         decision = interrupt({"order_id": state["order_id"], "amount": state["amount"]})
         if decision["approved"] is True:
             return Command(goto="pay", update={"approved_by": decision["by"]})
         return finish("denied", "After review, we are unable to refund this order.")
 
     def pay(state: State) -> dict:
-        paid = store.refund(state["order_id"], state["amount"], state["approved_by"])
+        paid = store.refund(state["order_id"], state["amount"], state["approved_by"], state["ticket_id"])
         if not paid:
             return {"outcome": "denied", "reply": f"Order {state['order_id']} has already been refunded."}
         return {"outcome": "refunded", "reply": f"I have refunded ${state['amount']:.2f} for {state['order_id']}."}

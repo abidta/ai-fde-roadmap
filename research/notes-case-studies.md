@@ -1,6 +1,6 @@
 # Production LLM/Agent Case Studies and Enterprise Delivery Practice (as of 2026-12-28)
 
-**Labels.** [READ] = page fetched, details extracted by a page-reading tool. [SNIPPET] = seen only as a search-engine summary; page NOT opened (session network blocks almost every host except anthropic.com). [VENDOR] = number reported by the company or its supplier, not independently verified. Any quote below marked SNIPPET came via a search summary: re-check before printing it as a verbatim quote.
+**Labels.** [READ] = page fetched, details extracted by a page-reading tool. [SNIPPET] = seen only as a search-engine summary; page NOT opened (the research environment blocks almost every host except anthropic.com). [VENDOR] = number reported by the company or its supplier, not independently verified. Any quote below marked SNIPPET came via a search summary: re-check before printing it as a verbatim quote.
 
 ## 1. Named LangGraph / LangChain deployments
 
