@@ -46,7 +46,7 @@ def split_by_heading(title: str, markdown: str) -> list[str]:
     for line in [*markdown.splitlines(), "## "]:      # the extra heading flushes the last part
         if line.startswith("## "):
             if body := " ".join(lines).strip():
-                chunks.append(f"{title} > {heading}: {body}")
+                chunks.append(f"{title} > {heading}: {body}" if heading else f"{title}: {body}")
             heading, lines = line[3:], []
         else:
             lines.append(line)

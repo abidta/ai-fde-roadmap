@@ -1,10 +1,12 @@
 import sqlite3
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -47,7 +49,11 @@ def test_large_refund_waits_and_survives_restart(client, db):
     restarted = TestClient(create_app(db, TODAY))
     url = f"/tickets/{ticket['ticket_id']}/approval"
     assert restarted.post(url, json={"approved": True}, headers=BOSS).json()["status"] == "refunded"
-    assert restarted.post(url, json={"approved": True}, headers=BOSS).status_code == 409
+    assert restarted.post(url, json={"approved": True}, headers=BOSS).json()["status"] == "refunded"  # a retry
+    assert restarted.post(url, json={"approved": False}, headers=BOSS).status_code == 409
+    url = f"/tickets/{ticket['ticket_id']}"
+    assert restarted.get(url, headers=CUSTOMER).json()["status"] == "refunded"
+    assert restarted.get(url, headers={"Authorization": "Bearer tok2"}).status_code == 404
 
 
 def test_customer_cannot_approve_own_refund(client):
@@ -139,6 +145,105 @@ def test_restart_finishes_a_saved_decision(client, db):
     Store(db).record_decision(ticket_id, True, "dana")  # the server dies before acting on it
     create_app(db, TODAY)
     assert Store(db).refunded("A-1002") and saved_outcome(db, ticket_id) == "refunded"
+
+
+def fail_once(monkeypatch, name, after=False):
+    """Make one Store method fail a single time, before or after doing its work."""
+    real, failed = getattr(Store, name), []
+
+    def flaky(self, *args):
+        if after or failed:
+            result = real(self, *args)
+        if not failed:
+            failed.append(1)
+            raise sqlite3.OperationalError("database is locked")
+        return result
+
+    monkeypatch.setattr(Store, name, flaky)
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_approved_refund_can_be_retried_when_payment_fails(client, db, monkeypatch, after):
+    ticket_id = ask(client, "refund A-1002")["ticket_id"]
+    url = f"/tickets/{ticket_id}/approval"
+    fail_once(monkeypatch, "refund", after)
+    assert client.post(url, json={"approved": True}, headers=BOSS).status_code == 503
+    assert client.post(url, json={"approved": False}, headers=BOSS).status_code == 409
+    assert client.post(url, json={"approved": True}, headers=BOSS).json()["status"] == "refunded"
+
+
+@pytest.mark.parametrize("recover", ["retry", "restart"])
+@pytest.mark.parametrize(("step", "after", "message", "status"), [
+    ("refund", False, "refund A-1001", "refunded"),
+    ("refund", True, "refund A-1001", "refunded"),
+    ("request_approval", False, "refund A-1002", "waiting_for_approval"),
+    ("request_approval", True, "refund A-1002", "waiting_for_approval"),
+    ("set_status", False, "refund A-1001", "refunded"),
+    ("order_for", False, "refund A-1001", "refunded"),
+])
+def test_interrupted_ticket_recovers(client, db, monkeypatch, recover, step, after, message, status):
+    headers = {**CUSTOMER, "Idempotency-Key": "k1"}
+    fail_once(monkeypatch, step, after)
+    first = client.post("/tickets", json={"message": message}, headers=headers)
+    assert first.status_code == 503
+    if recover == "restart":
+        client = TestClient(create_app(db, TODAY))
+        url = f"/tickets/{first.json()['detail']['ticket_id']}"
+        assert client.get(url, headers=CUSTOMER).json()["status"] == status
+    assert ask(client, message, headers)["status"] == status
+    assert len(client.get("/approvals", headers=BOSS).json()) == (status == "waiting_for_approval")
+
+
+def test_one_bad_ticket_does_not_stop_the_server(client, db, monkeypatch):
+    ticket_id = ask(client, "refund A-1002")["ticket_id"]
+    Store(db).record_decision(ticket_id, True, "dana")
+    fail_once(monkeypatch, "refund")
+    assert TestClient(create_app(db, TODAY)).get("/health").status_code == 200
+
+
+def test_same_key_from_two_customers_gives_two_tickets(client):
+    key = {"Idempotency-Key": "k"}
+    a = ask(client, "where is A-1001", {**CUSTOMER, **key})
+    b = ask(client, "where is B-2001", {"Authorization": "Bearer tok2", **key})
+    assert a["ticket_id"] != b["ticket_id"] and "grinder" in b["reply"]
+
+
+def test_retries_in_parallel_ask_the_model_once(client, monkeypatch):
+    asked, real = [], agent_module.scripted_understanding
+
+    def slow(messages, tools):
+        asked.append(1)
+        time.sleep(0.05)
+        return real(messages, tools)
+
+    monkeypatch.setattr(agent_module, "scripted_understanding", slow)
+    headers = {**CUSTOMER, "Idempotency-Key": "k"}
+    with ThreadPoolExecutor(4) as pool:
+        replies = list(pool.map(lambda _: ask(client, "refund A-1001", headers), range(4)))
+    assert len(asked) == 1 and {r["status"] for r in replies} == {"refunded"}
+
+
+def test_impossible_text_is_rejected_cleanly(client):
+    body = b'{"message": "\\ud800"}'
+    reply = client.post("/tickets", content=body, headers={**CUSTOMER, "Content-Type": "application/json"})
+    assert reply.status_code == 422
+
+
+def test_plain_text_from_the_model_escalates(client, monkeypatch):
+    monkeypatch.setattr(agent_module, "scripted_understanding", lambda m, t: AIMessage("Sure!"))
+    assert ask(client, "refund A-1001")["status"] == "escalated"
+
+
+def test_evals_catch_a_refund_nobody_asked_for(monkeypatch, capsys):
+    real = agent_module.scripted_understanding
+
+    def inventive(messages, tools):
+        if messages[-1].text == "I want a refund":
+            return call("Request", intent="refund", order_id="A-1001")
+        return real(messages, tools)
+
+    monkeypatch.setattr(agent_module, "scripted_understanding", inventive)
+    assert evals.main() == 1 and "['no-order']" in capsys.readouterr().out
 
 
 def test_model_failure_is_logged_and_fails_the_evals(client, monkeypatch, caplog, capsys):

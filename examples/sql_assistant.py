@@ -15,10 +15,13 @@ from labs.common import banner, get_model
 
 MAX_ATTEMPTS, MAX_ROWS, MAX_SECONDS = 3, 50, 2.0
 READABLE = {"stores": {"id", "city"}, "sales": {"store_id", "day", "amount"}, "staff": {"id", "store_id", "name"}}
+FUNCTIONS = {"sum", "count", "avg", "min", "max", "round", "abs", "like", "lower", "upper", "substr",
+             "coalesce", "ifnull", "date", "strftime"}
 SCHEMA = "\n".join(f"{table}({', '.join(sorted(cols))})" for table, cols in READABLE.items())
 
 
-def demo_database() -> sqlite3.Connection:
+def company_database() -> sqlite3.Connection:
+    """The real system, salaries included. The assistant never connects to this one."""
     db = sqlite3.connect(":memory:")
     db.executescript("""
         CREATE TABLE stores (id INTEGER, city TEXT);
@@ -31,23 +34,44 @@ def demo_database() -> sqlite3.Connection:
     return db
 
 
+def reporting_copy(source: sqlite3.Connection) -> sqlite3.Connection:
+    """A database holding only the columns managers may see.
+
+    This is the main protection: a column that is not there cannot leak.
+    """
+    copy = sqlite3.connect(":memory:")
+    for table, columns in READABLE.items():
+        names = ", ".join(sorted(columns))
+        copy.execute(f"CREATE TABLE {table} ({names})")
+        marks = ", ".join("?" * len(columns))
+        copy.executemany(f"INSERT INTO {table} VALUES ({marks})", source.execute(f"SELECT {names} FROM {table}"))
+    copy.commit()
+    return copy
+
+
 def guard(action, arg1, arg2, _db, _trigger):
-    """SQLite asks this function about every table, column and operation in a query."""
+    """The second protection: read only, and only listed functions.
+
+    Do not rely on this alone to hide a column. SQLite does not report columns matched by
+    JOIN ... USING or NATURAL JOIN, so a guard cannot refuse them.
+    """
     if action == sqlite3.SQLITE_SELECT:
         return sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_FUNCTION:
-        return sqlite3.SQLITE_OK if arg2.lower() in {"sum", "count", "avg", "min", "max", "round"} else sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK if arg2.lower() in FUNCTIONS else sqlite3.SQLITE_DENY
     if action == sqlite3.SQLITE_READ and arg1 in READABLE and (arg2 in READABLE[arg1] or arg2 == ""):
         return sqlite3.SQLITE_OK
     return sqlite3.SQLITE_DENY
 
 
-def run_query(db: sqlite3.Connection, sql: str) -> list[tuple]:
+def run_query(db: sqlite3.Connection, sql: str) -> tuple[list[tuple], bool]:
+    """Return the rows, and whether there were more than MAX_ROWS."""
     deadline = time.monotonic() + MAX_SECONDS
     db.set_authorizer(guard)
     db.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
     try:
-        return db.execute(sql).fetchmany(MAX_ROWS)
+        rows = db.execute(sql).fetchmany(MAX_ROWS + 1)
+        return rows[:MAX_ROWS], len(rows) > MAX_ROWS
     finally:
         db.set_authorizer(None)
         db.set_progress_handler(None, 0)
@@ -59,6 +83,7 @@ class State(TypedDict, total=False):
     error: str | None
     attempts: int
     rows: list[tuple]
+    truncated: bool  # show this to the user: a partial list looks complete
 
 
 def policy(messages, tools):
@@ -85,14 +110,16 @@ def build(db: sqlite3.Connection):
 
     def run_sql(state: State) -> dict:
         try:
-            return {"rows": run_query(db, state["sql"]), "error": None}
+            rows, truncated = run_query(db, state["sql"])
+            return {"rows": rows, "truncated": truncated, "error": None}
         except (sqlite3.Error, sqlite3.Warning) as exc:
             return {"error": str(exc)}
 
     def route(state: State) -> Literal["write_sql", "__end__"]:
-        denied = state["error"] and ("prohibited" in state["error"] or "not authorized" in state["error"])
-        # A mistake is worth another try. A refusal is final: never help the model work around it.
-        if not state["error"] or denied or state["attempts"] >= MAX_ATTEMPTS:
+        # A mistake is worth another try: a wrong column, or a function that is not available.
+        # A refused action or a slow query is final. Do not help the model work around it.
+        final = state["error"] in {"not authorized", "interrupted"} or "prohibited" in (state["error"] or "")
+        if not state["error"] or final or state["attempts"] >= MAX_ATTEMPTS:
             return END
         return "write_sql"
 
@@ -107,11 +134,11 @@ def build(db: sqlite3.Connection):
 
 def main():
     banner("Example 2: SQL assistant")
-    app = build(demo_database())
+    app = build(reporting_copy(company_database()))
     for question in ("Total sales by city?", "What is everyone's salary?", "Delete the sales for June"):
         out = app.invoke({"question": question})
         print(f"\nQ: {question}\n   SQL ({out['attempts']} attempt(s)): {out['sql']}")
-        print(f"   {'Blocked: ' + out['error'] if out['error'] else out['rows']}")
+        print(f"   {'No answer: ' + out['error'] if out['error'] else out['rows']}")
 
 
 if __name__ == "__main__":

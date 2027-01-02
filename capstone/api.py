@@ -9,17 +9,20 @@ import logging
 import os
 import secrets
 import sqlite3
+import threading
 import time
 import uuid
 from datetime import date
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from capstone.agent import build_agent
-from capstone.store import Store
+from capstone.store import WAITING, Store
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("support")
@@ -60,35 +63,87 @@ def approver(authorization: str = Header("")) -> str:
 def create_app(db_path: str, today: date | None = None) -> FastAPI:
     app = FastAPI(title="Copperpot support agent")
     saver = SqliteSaver(sqlite3.connect(db_path, check_same_thread=False))
+    saver.setup()  # changes the database mode, which fails if left until requests are running
     store = Store(db_path, today)
+    # Only one thread may work on a ticket at a time. This covers ONE server process.
+    # With several, use a lock in the shared database, such as a Postgres advisory lock.
+    locks = [threading.Lock() for _ in range(64)]
 
-    def agent():
-        return build_agent(store, today or date.today(), saver)
+    def advance(ticket_id: str) -> dict:
+        """Move a ticket as far as it can go, from wherever it stopped. Safe to call again.
 
-    def run(payload, ticket_id: str) -> dict:
-        started = time.monotonic()
-        state = agent().invoke(payload, {"configurable": {"thread_id": ticket_id}})
-        waiting = bool(state.get("__interrupt__"))
-        result = {
-            "ticket_id": ticket_id,
-            "status": "waiting_for_approval" if waiting else state["outcome"],
-            "reply": "A colleague is reviewing your refund." if waiting else state["reply"],
-        }
-        # Log decisions, not message text: customer messages contain personal data.
-        log.info(json.dumps({
-            "ticket_id": ticket_id, "status": result["status"], "intent": state.get("intent"),
-            "ms": round((time.monotonic() - started) * 1000),
-        }))
-        return result
+        New tickets, approvals, client retries and restarts all come through here, so there
+        is one recovery path to test instead of four.
+        """
+        with locks[hash(ticket_id) % len(locks)]:
+            ticket = store.ticket(ticket_id)
+            if ticket["status"] not in (None, WAITING):
+                return show(ticket)
+            started = time.monotonic()
+            graph = build_agent(store, today or date.today(), saver)
+            config = {"configurable": {"thread_id": ticket_id}}
+            saved = graph.get_state(config)
+            if saved.interrupts:  # waiting for a manager
+                decision = store.decision(ticket_id)
+                if decision is None:
+                    return show(ticket)
+                state = graph.invoke(Command(resume=decision), config)
+            elif saved.next:  # stopped part-way: continue after the last saved step
+                state = graph.invoke(None, config)
+            elif saved.values:  # finished, but we stopped before recording the result
+                state = saved.values
+            else:  # new
+                state = graph.invoke({k: ticket[k] for k in ("ticket_id", "customer_id", "message")}, config)
+            if state.get("__interrupt__"):
+                store.set_status(ticket_id, WAITING, "A colleague is reviewing your refund.")
+            else:
+                store.set_status(ticket_id, state["outcome"], state["reply"])
+            ticket = store.ticket(ticket_id)
+            # Log decisions, not message text: customer messages contain personal data.
+            log.info(json.dumps({
+                "ticket_id": ticket_id, "status": ticket["status"], "intent": state.get("intent"),
+                "ms": round((time.monotonic() - started) * 1000),
+            }))
+            return show(ticket)
+
+    def show(ticket: dict) -> dict:
+        return {k: ticket[k] for k in ("ticket_id", "status", "reply")}
+
+    def advance_or_503(ticket_id: str) -> dict:
+        try:
+            return advance(ticket_id)
+        except Exception as exc:
+            log.error("ticket %s stopped: %s", ticket_id, type(exc).__name__)
+            raise HTTPException(503, {"ticket_id": ticket_id, "message": "Not finished. Please retry."}) from exc
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(_request, exc: RequestValidationError):
+        # The default reply repeats the input, which may be personal or impossible to encode.
+        return JSONResponse({"detail": [{"field": e["loc"][-1], "problem": e["msg"]} for e in exc.errors()]}, 422)
 
     @app.get("/health")
     def health():
         return {"ok": True}
 
     @app.post("/tickets")
-    def create_ticket(body: TicketIn, customer_id: str = Depends(customer)):
-        ticket_id = str(uuid.uuid4())
-        return run({"ticket_id": ticket_id, "customer_id": customer_id, "message": body.message}, ticket_id)
+    def create_ticket(
+        body: TicketIn, customer_id: str = Depends(customer), idempotency_key: str | None = Header(None)
+    ):
+        """Send the same Idempotency-Key when retrying, and you get the same ticket back."""
+        # The customer is part of the ID, so one customer's key never reaches another's ticket.
+        ticket_id = str(
+            uuid.uuid5(uuid.NAMESPACE_URL, json.dumps([customer_id, idempotency_key]))
+            if idempotency_key else uuid.uuid4()
+        )
+        store.open_ticket(ticket_id, customer_id, body.message)
+        return advance_or_503(ticket_id)
+
+    @app.get("/tickets/{ticket_id}")
+    def read_ticket(ticket_id: str, customer_id: str = Depends(customer)):
+        ticket = store.ticket(ticket_id)
+        if ticket is None or ticket["customer_id"] != customer_id:
+            raise HTTPException(404, "No such ticket")
+        return show(ticket)
 
     @app.get("/approvals")
     def list_approvals(_: str = Depends(approver)):
@@ -97,28 +152,21 @@ def create_app(db_path: str, today: date | None = None) -> FastAPI:
 
     @app.post("/tickets/{ticket_id}/approval")
     def decide_ticket(ticket_id: str, body: ApprovalIn, by: str = Depends(approver)):
-        snapshot = agent().get_state({"configurable": {"thread_id": ticket_id}})
-        if "approve" not in snapshot.next:
-            raise HTTPException(409, "This ticket is not waiting for approval")
         # Save the decision before acting on it. If two managers answer at once, the database
-        # keeps the first, and the graph is only ever resumed with that one.
+        # keeps the first. Repeating the same answer is a retry, and finishes unfinished work.
         decision = store.record_decision(ticket_id, body.approved, by)
-        if bool(decision["approved"]) != body.approved:
-            raise HTTPException(409, f"Already decided by {decision['decided_by']}")
-        return carry_out(decision)
+        if decision is None:
+            raise HTTPException(409, "This ticket is not waiting for approval")
+        if decision["approved"] != body.approved:
+            raise HTTPException(409, f"Already decided by {decision['by']}")
+        return advance_or_503(ticket_id)
 
-    def carry_out(decision: dict) -> dict:
-        ticket_id = decision["ticket_id"]
-        waiting = agent().get_state({"configurable": {"thread_id": ticket_id}}).next
-        resume = Command(resume={"approved": bool(decision["approved"]), "by": decision["decided_by"]})
-        # None means "continue from the last saved step", for a crash after the approval step.
-        result = run(resume if "approve" in waiting else None, ticket_id)
-        store.complete_approval(ticket_id)
-        return result
-
-    # Finish any decision that was saved but not carried out before the last shutdown.
-    for decision in store.unfinished_decisions():
-        carry_out(decision)
+    # Finish whatever the last shutdown interrupted. One bad ticket must not stop the rest.
+    for ticket_id in store.unfinished_tickets():
+        try:
+            advance(ticket_id)
+        except Exception as exc:  # noqa: BLE001
+            log.error("could not recover ticket %s: %s", ticket_id, type(exc).__name__)
 
     return app
 

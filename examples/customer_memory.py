@@ -4,6 +4,7 @@ Checkpoints remember one conversation. A store remembers facts across conversati
 Walkthrough: docs/13-worked-examples.md. Run: python -m examples.customer_memory
 """
 
+import hashlib
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -42,16 +43,22 @@ def policy(messages, tools):
     return AIMessage(f"Happy to help. What I know about you: {messages[0].text.split('Known: ')[1]}")
 
 
+def namespace(customer_id: str) -> tuple[str, str]:
+    """Where one customer's facts live. Hashed, because names may not contain a full stop,
+    and because an email address should not be spread through your storage keys."""
+    return hashlib.sha256(customer_id.encode()).hexdigest(), "facts"
+
+
 def remember(state: MessagesState, runtime: Runtime[Login]) -> dict:
     facts = structured(get_model(policy), Facts).invoke([
         SystemMessage("Extract preferences."), HumanMessage(state["messages"][-1].text)])
     for key, value in facts.model_dump(exclude_none=True).items():
-        runtime.store.put((runtime.context.customer_id, "facts"), key, {"value": value})
+        runtime.store.put(namespace(runtime.context.customer_id), key, {"value": value})
     return {}
 
 
 def known_facts(store: BaseStore, customer_id: str) -> dict:
-    return {item.key: item.value["value"] for item in store.search((customer_id, "facts"), limit=100)}
+    return {item.key: item.value["value"] for item in store.search(namespace(customer_id), limit=100)}
 
 
 def respond(state: MessagesState, runtime: Runtime[Login]) -> dict:
@@ -64,7 +71,7 @@ def forget(store: BaseStore, customer_id: str) -> int:
     """Handle a deletion request. Traces, checkpoints and backups need the same treatment."""
     keys = list(known_facts(store, customer_id))
     for key in keys:
-        store.delete((customer_id, "facts"), key)
+        store.delete(namespace(customer_id), key)
     return len(keys)
 
 

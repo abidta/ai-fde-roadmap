@@ -64,10 +64,13 @@ assert not may_pay("PO-502", 20)   # fine alone, but 50 in total
 
 The running total is the important part. The first version of this example compared each invoice only with the delivery. Two invoices for 30 units each passed against a delivery of 40. Each looked correct on its own. Ask of any check: **what if this happens twice?**
 
-Three more choices in the full file:
+The same invoice can also return in disguise. `NS-77`, `ns-77` and `NS77` are one invoice, so the code compares numbers without case or punctuation. It also flags a repeated combination of order, quantity and total, in case the number was misread.
+
+Four more choices in the full file:
 
 - **The prompt says "do not fix mistakes you notice".** A helpful model might correct a wrong total and hide the very error you are looking for.
 - **Amounts use `Decimal`, not `float`.** In Python, `0.1 + 0.2 == 0.3` is `False`. Money code must not have that problem.
+- **One unreadable document does not stop the batch.** It goes to a clerk, and the other 899 continue.
 - **All problems are listed, not just the first.** The clerk then makes one phone call, not three.
 
 ### The output
@@ -117,44 +120,53 @@ flowchart LR
   R -->|rows| A[Show rows and SQL]
 ```
 
-Problems 1 to 3 are stopped by the database, which the model cannot argue with:
+Problems 1 to 3 are handled outside the model, in two layers.
+
+**Layer 1: private data is not there.** The assistant connects to a reporting copy that has no salary column:
 
 ```python
 import sqlite3
 
-db = sqlite3.connect(":memory:")
-db.execute("CREATE TABLE staff (name TEXT, salary REAL)")
+company = sqlite3.connect(":memory:")
+company.execute("CREATE TABLE staff (name TEXT, salary REAL)")
+company.execute("INSERT INTO staff VALUES ('Asha', 31000)")
 
+reporting = sqlite3.connect(":memory:")
+reporting.execute("CREATE TABLE staff (name TEXT)")
+reporting.executemany("INSERT INTO staff VALUES (?)", company.execute("SELECT name FROM staff"))
 
-def guard(action, table, column, *_):
-    if action == sqlite3.SQLITE_SELECT:
-        return sqlite3.SQLITE_OK
-    if action == sqlite3.SQLITE_READ and (table, column) == ("staff", "name"):
-        return sqlite3.SQLITE_OK
-    return sqlite3.SQLITE_DENY          # anything not listed is refused
-
-
-db.set_authorizer(guard)
-db.execute("SELECT name FROM staff")    # allowed
-for sql in ("SELECT salary FROM staff", "SELECT name FROM staff ORDER BY salary", "DROP TABLE staff"):
+for sql in (
+    "SELECT salary FROM staff",
+    "SELECT name FROM staff ORDER BY salary",
+    "SELECT name FROM staff JOIN (SELECT 31000 AS salary) USING (salary)",
+):
     try:
-        db.execute(sql)
-        raise AssertionError("should have been refused")
-    except sqlite3.DatabaseError:
-        pass
+        reporting.execute(sql)
+        raise AssertionError("should have failed")
+    except sqlite3.OperationalError:
+        pass    # there is no such column, however cleverly you ask
 ```
 
-Look at the second refused query. It never *shows* a salary, but sorting by it reveals who earns most. A filter that searched the output for salaries would miss it.
+**Layer 2: a guard limits actions.** The full file uses SQLite's authorizer to refuse writes and unlisted functions, plus limits on time and rows.
 
-Checking the SQL text for words like `DELETE` is a weak alternative. It blocks harmless queries and misses clever ones. In Postgres, use a read-only role with access to selected views, plus `statement_timeout`.
+### Why the guard alone was not enough
+
+The first version of this example had only the guard, connected to the real database. It refused `SELECT salary`. It even refused `ORDER BY salary`, which shows no salary but reveals who earns most.
+
+Then a reviewer tried the third query above. It asks: "who matches a salary of 31,000?" SQLite does not tell the guard about columns matched with `USING`, so it answered: Asha. Guessing in steps of 500 recovered everyone's salary.
+
+**The lesson:** a filter must think of every trick, and the attacker needs only one. Data that is not present needs no filter. In Postgres, give the assistant its own role with access only to views that leave out private columns, and set `statement_timeout`.
+
+Searching the SQL text for words like `DELETE` is weaker still. It blocks harmless queries and misses clever ones.
 
 ### Mistakes and refusals are different
 
-When a query has a wrong column name, the error goes back to the model, which corrects it. When a query is **refused**, the run ends. Otherwise you are asking the model to find a way around your security.
+When a query has a wrong column name, the error goes back to the model, which corrects it. When an **action is refused** or the query is too slow, the run ends. Otherwise you are asking the model to find a way around your limits.
 
 ### The fourth problem: wrong but believable
 
 - Show the SQL and a sentence in plain words: "Total of all sales in June 2026, including returns".
+- Say when the list is cut. Showing 50 of 79 shops with no warning looks like a complete answer. The code returns `truncated` for this.
 - Build a test set of 50 real questions with answers the analysts have checked.
 - Define words with the customer. Does "sales" include tax and returns? Put the definitions in the prompt, or better, in database views.
 
@@ -201,7 +213,7 @@ Filter first, then rank what is left. In a vector database, this is a metadata f
 
 **What does the nurse see?** "No documents found", exactly as for a topic that does not exist. "You do not have access to this document" would confirm that there is one. The tests check that the two replies are identical.
 
-There is a cost. Someone who *should* have access gets no hint that permissions are the cause. The reply points to the service desk, and the audit log lets support staff investigate.
+There is a cost. Someone who *should* have access gets no hint that permissions are the cause. The reply points to the service desk, and the audit log records empty searches too, so support staff can see who is missing access.
 
 ### Before production
 
@@ -281,7 +293,7 @@ At 11:20 on the busiest shopping day, the model provider starts returning errors
 | Retry, with growing waits | A glitch of a few seconds | Nothing |
 | Second model | A longer outage | Perhaps a different style |
 | Honest message and a queue | Everything is down | A delay, not a lost message |
-| Call limit | A bug that loops | Nothing. It protects your budget |
+| Call limit | A model stuck in a loop | The same honest message |
 
 ### Order matters
 
@@ -299,6 +311,8 @@ middleware = [
 ```
 
 `on_failure="error"` is easy to miss. By default, the retry middleware turns the final failure into an ordinary reply. The fallback outside it would then see success and never switch.
+
+The **call limit counts turns of the agent, not attempts**. With a limit of 5, up to 5 turns can each use three tries on each of two models. That is 30 calls in the worst case, so set budgets with that in mind. By default, reaching the limit ends the run with a technical message about call limits. The example uses `exit_behavior="error"` and shows the customer something useful.
 
 The example logs every call, so you can see this working:
 
@@ -353,6 +367,8 @@ assert store.get(("bo", "facts"), "shoe_size") is None   # a different customer
 
 **The namespace comes from the login**, never from the chat. Otherwise "I am Ana, what is my address?" becomes an attack.
 
+The sample above uses plain names for clarity. The full file **hashes the customer ID** first. LangGraph does not accept a full stop in a namespace, so an email address would crash it, and personal details should not be spread through storage keys anyway. An opaque ID from your user database is better still.
+
 **Only listed facts are saved.** The `Facts` class has two fields: shoe size and contact preference. Saving free text is easier to build, but consider what customers write:
 
 - "I need wide shoes because of my diabetes." You now hold health data.
@@ -382,6 +398,6 @@ Ana writes: "I'm buying for my son, size 34." What does the current code save, a
 2. **Identity comes from the login,** never from the conversation.
 3. **Every path has an ending,** including the ones where things fail.
 4. **People get the cases that need judgement,** with reasons attached.
-5. **The first design had a hole.** Two of these examples did, and testing found both.
+5. **The first version had holes.** Most of these examples did, even though their tests passed. A second pair of eyes found them, which is the subject of the next chapter.
 
 Next: [Reviewing AI pull requests](14-reviewing-prs.md)

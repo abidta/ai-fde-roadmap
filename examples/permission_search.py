@@ -33,11 +33,12 @@ class User:
 
 def search_as(user: User, query: str, k: int = 3) -> list[dict]:
     visible = [d for d in DOCS if d["groups"] & user.groups]  # filter FIRST
-    if not visible:
-        return []
-    index = BM25([d["text"] for d in visible])
-    scored = [(index.score(query, i), d) for i, d in enumerate(visible)]
-    hits = [d for score, d in sorted(scored, key=lambda x: -x[0]) if score > 0][:k]
+    hits = []
+    if visible:
+        index = BM25([d["text"] for d in visible])
+        scored = [(index.score(query, i), d) for i, d in enumerate(visible)]
+        hits = [d for score, d in sorted(scored, key=lambda x: -x[0]) if score > 0][:k]
+    # Record every search, above all the empty ones: they show who is missing access.
     AUDIT.append({"user": user.name, "query": query, "returned": [d["id"] for d in hits]})
     return hits
 

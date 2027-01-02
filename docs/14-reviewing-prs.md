@@ -72,6 +72,16 @@ The money was right and the message was wrong. The code could not tell "**I** al
 
 **Lesson:** a safe retry must also give the same *answer*, not only the same effect.
 
+### The review of the fix found more
+
+An independent reviewer then asked, "What if the payment fails once?" The manager approves, the database is briefly locked, and the manager tries again. The answer was "not waiting for approval". The refund was approved, unpaid, and invisible until someone restarted the server.
+
+The cause was several separate recovery paths, each handling one case. The capstone now has a **single function, `advance`**. It looks at where a ticket stopped and moves it on. New tickets, retries, approvals and restarts all use it.
+
+The tests now interrupt a ticket at each important step, then recover it both by retrying and by restarting. They immediately found two more bugs in the new code.
+
+**Lesson:** test recovery by causing failures at every step, not only at the one you thought of.
+
 ## Case 3: the error nobody saw
 
 ```python
@@ -102,6 +112,12 @@ Lab 4 compares search methods. Keyword search returned all documents even when n
 No test caught it, because the test only checked that hybrid was *not worse* than keyword search.
 
 **Lesson:** when a number surprises you, investigate it before you explain it. The chapter had a confident explanation for a result caused by a bug.
+
+## Case 6: the guard with a side door
+
+The SQL assistant in chapter 13 had a guard that refused to read salaries, and ten tests with attacks on it. All passed. A reviewer found an eleventh way in, using a `JOIN` that the database never reports to the guard. [The full story](13-worked-examples.md#why-the-guard-alone-was-not-enough) explains it.
+
+**Lesson:** tests show that the attacks you thought of fail. When you can, remove the sensitive data instead of guarding it.
 
 ## Extra checks for AI changes
 
@@ -136,8 +152,8 @@ A person stays responsible for merging.
 
 ## Exercises
 
-1. Look at the pull request that added this chapter. Find something the review missed.
-2. Put Case 1 back into the capstone. Which test fails? Run it several times.
+1. Look at [the pull request that added this chapter](https://github.com/abidta/ai-fde-roadmap/pull/1). Find something the review missed.
+2. Remove `AND approved IS NULL` from `record_decision` in the capstone. Which test fails? Run it several times.
 3. Review one of your old projects with the five questions. Most people find at least one bug.
 
 Back to the [roadmap](../ROADMAP.md)

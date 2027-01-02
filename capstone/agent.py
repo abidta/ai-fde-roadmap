@@ -74,6 +74,8 @@ def build_agent(store: Store, today: date, checkpointer=None):
             request = model.invoke(
                 [SystemMessage(PROMPT), HumanMessage(state["message"])]
             )
+            if request is None:
+                raise ValueError("the model replied without structured output")
         except Exception as exc:  # noqa: BLE001 - provider down or bad output: a person takes over
             # Escalating keeps the customer safe. Logging is what gets the cause fixed.
             log.error("model failed on ticket %s: %s", state["ticket_id"], type(exc).__name__)

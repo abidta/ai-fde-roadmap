@@ -1,9 +1,11 @@
-"""The customer's 'legacy system': orders, refunds and approvals in SQLite."""
+"""The customer's data in SQLite: orders, refunds, approvals and tickets."""
 
 import sqlite3
 from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
+
+WAITING = "waiting_for_approval"
 
 SEED = [
     # order_id, customer_id, item, amount, delivered this many days ago, final_sale
@@ -25,7 +27,10 @@ CREATE TABLE IF NOT EXISTS refunds (
 -- One row per question asked of a manager. The first decision is final.
 CREATE TABLE IF NOT EXISTS approvals (
     ticket_id TEXT PRIMARY KEY, order_id TEXT, item TEXT, amount REAL, message TEXT,
-    approved INTEGER, decided_by TEXT, completed INTEGER NOT NULL DEFAULT 0);
+    approved INTEGER, decided_by TEXT);
+-- status is NULL until the first step finishes.
+CREATE TABLE IF NOT EXISTS tickets (
+    ticket_id TEXT PRIMARY KEY, customer_id TEXT, message TEXT, status TEXT, reply TEXT);
 """
 
 
@@ -98,14 +103,34 @@ class Store:
             "UPDATE approvals SET approved = ?, decided_by = ? WHERE ticket_id = ? AND approved IS NULL",
             (int(approved), by, ticket_id),
         )
-        return self._one("SELECT * FROM approvals WHERE ticket_id = ?", (ticket_id,))
+        return self.decision(ticket_id)
 
-    def complete_approval(self, ticket_id: str) -> None:
-        self._write("UPDATE approvals SET completed = 1 WHERE ticket_id = ?", (ticket_id,))
+    def decision(self, ticket_id: str) -> dict | None:
+        row = self._one("SELECT * FROM approvals WHERE ticket_id = ? AND approved IS NOT NULL", (ticket_id,))
+        return {"approved": bool(row["approved"]), "by": row["decided_by"]} if row else None
 
-    def unfinished_decisions(self) -> list[dict]:
-        """Decided by a manager, but the server stopped before acting on it."""
-        return self._all("SELECT * FROM approvals WHERE approved IS NOT NULL AND completed = 0")
+    # Tickets
+
+    def open_ticket(self, ticket_id: str, customer_id: str, message: str) -> None:
+        """Save the request before working on it, so a crash cannot lose it."""
+        self._write(
+            "INSERT OR IGNORE INTO tickets (ticket_id, customer_id, message) VALUES (?,?,?)",
+            (ticket_id, customer_id, message),
+        )
+
+    def ticket(self, ticket_id: str) -> dict | None:
+        return self._one("SELECT * FROM tickets WHERE ticket_id = ?", (ticket_id,))
+
+    def set_status(self, ticket_id: str, status: str, reply: str) -> None:
+        self._write("UPDATE tickets SET status = ?, reply = ? WHERE ticket_id = ?", (status, reply, ticket_id))
+
+    def unfinished_tickets(self) -> list[str]:
+        """Interrupted part-way, or decided by a manager and not yet carried out."""
+        rows = self._all(
+            "SELECT ticket_id FROM tickets LEFT JOIN approvals USING (ticket_id)"
+            f" WHERE status IS NULL OR (status = '{WAITING}' AND approved IS NOT NULL)"
+        )
+        return [row["ticket_id"] for row in rows]
 
 
 def refund_block_reason(order: dict, today: date, window_days: int = 30) -> str | None:

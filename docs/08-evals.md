@@ -83,8 +83,9 @@ def judge(source: str, reply: str) -> str:
 
 labelled = [("Return it within 30 days.", "pass"), ("You have 90 days.", "fail")]
 source = "Returns are accepted for 30 days."
-bad = [reply for reply, human in labelled if human == "fail"]
-assert sum(judge(source, reply) == "fail" for reply in bad) / len(bad) == 1.0   # bad answers caught
+for want in ("pass", "fail"):       # check both: a judge that fails everything catches every bad answer
+    group = [reply for reply, human in labelled if human == want]
+    assert sum(judge(source, reply) == want for reply in group) / len(group) == 1.0
 ```
 
 **Scenario.** A travel company's judge passed 96% of replies, and everyone was pleased. Someone then labelled 100 by hand and found 15 bad ones. The judge had caught 4. It was asked "is this reply good?", and polite replies looked good. Asking instead "does it state a price or date that is not in the source?" gave it something it could check. (Invented figures.)

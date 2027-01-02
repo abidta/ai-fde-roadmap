@@ -69,7 +69,13 @@ class Ledger:
 
     def __init__(self):
         self.paid: set[tuple[str, str]] = set()
+        self.amounts: set[tuple[str, int, Decimal]] = set()
         self.billed: Counter[str] = Counter()  # units already paid for, per purchase order
+
+
+def invoice_key(inv: Invoice) -> tuple[str, str]:
+    """NS-77, ns-77 and NS77 are the same invoice."""
+    return inv.supplier.casefold().strip(), re.sub(r"[^A-Z0-9]", "", inv.number.upper())
 
 
 def problems(inv: Invoice, ledger: Ledger) -> list[str]:
@@ -83,10 +89,12 @@ def problems(inv: Invoice, ledger: Ledger) -> list[str]:
         return ["an amount could not be read"]
     if price <= 0 or inv.quantity <= 0:
         return ["quantity and price must be above zero"]  # credit notes go to a person
-    if (inv.supplier, inv.number) in ledger.paid:
+    if invoice_key(inv) in ledger.paid:
         found.append("already paid")
-    if inv.quantity * price != total:
+    if abs(inv.quantity * price - total) > Decimal("0.01"):  # suppliers round to the penny
         found.append(f"arithmetic: {inv.quantity} x {price} is {inv.quantity * price}, invoice says {total}")
+    if (inv.po_number, inv.quantity, total) in ledger.amounts:
+        found.append("same order, quantity and total as a paid invoice")
     order = PURCHASE_ORDERS.get(inv.po_number or "")
     if order is None:
         return [*found, "no matching purchase order"]
@@ -105,10 +113,15 @@ def process(texts: list[str]) -> list[tuple[str, list[str]]]:
     ledger = Ledger()
     results = []
     for text in texts:
-        invoice = read_invoice(text)
-        issues = problems(invoice, ledger)
+        try:
+            invoice = read_invoice(text)
+            issues = problems(invoice, ledger)
+        except Exception as exc:  # noqa: BLE001 - one bad document must not stop the other 899
+            results.append((text[:30], [f"could not be read ({type(exc).__name__})"]))
+            continue
         if not issues:
-            ledger.paid.add((invoice.supplier, invoice.number))
+            ledger.paid.add(invoice_key(invoice))
+            ledger.amounts.add((invoice.po_number, invoice.quantity, Decimal(invoice.total)))
             ledger.billed[invoice.po_number] += invoice.quantity
         results.append((invoice.number, issues))
     return results

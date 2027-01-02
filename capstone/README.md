@@ -50,13 +50,19 @@ docker build -f capstone/Dockerfile -t copperpot .
 docker run -p 8000:8000 -e CUSTOMER_TOKENS=tok1:c1 -e APPROVER_TOKENS=boss:dana copperpot
 ```
 
+### When something fails halfway
+
+Send an `Idempotency-Key` header with a value you choose. If the request fails or the connection drops, send it again with the same key. You get the same ticket, continued from where it stopped, instead of a second one. Customers can read the result later at `GET /tickets/TICKET_ID`.
+
+Restarting the server also finishes interrupted tickets. A ticket without a key that fails halfway waits for that restart.
+
 ## What to look at
 
 | File | Idea |
 |---|---|
 | [agent.py](agent.py) | Model for language, code for rules |
 | [store.py](store.py) | Access control in the query. One refund per order and one decision per approval, enforced by the database |
-| [api.py](api.py) | Identity comes from the token. Managers see what they approve. Decisions survive a restart |
+| [api.py](api.py) | Identity comes from the token. Managers see what they approve. `advance` finishes interrupted tickets |
 | [evals/run.py](evals/run.py) | Checks the database, not the reply. Separate quality and safety limits |
 
 ## The eval result
@@ -78,7 +84,7 @@ Live mode requires 90%. That figure is a starting point. In a real project, you 
 3. A message can contain two orders. Support it, and decide what happens if only one is allowed.
 4. Use a model to write the reply from the decision. Add a check that it never states an amount or outcome that differs from the database.
 5. Allow only managers to approve refunds over $500.
-6. Move from SQLite to Postgres and run two copies of the server.
+6. Move from SQLite to Postgres and run two copies of the server. The locks in `api.py` cover one process only. What replaces them?
 7. Write the [runbook](../templates/runbook.md) and give it to a friend.
 
 ## Not included
