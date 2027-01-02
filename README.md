@@ -64,3 +64,7 @@ templates/     documents for customer work: discovery, scope, eval plan, runbook
 research/      findings and source notes behind the roadmap
 tests/         tests for the labs, examples, capstone and the code in the chapters
 ```
+
+## License
+
+[MIT](LICENSE). You may use, change and share this, including commercially, if you keep the license notice.
