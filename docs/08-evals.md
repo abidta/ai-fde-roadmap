@@ -54,6 +54,41 @@ Accuracy alone misleads. In Lab 9 a judge that always says "pass" is 67% accurat
 
 Practical rules: ask for pass or fail rather than 1 to 5, judge one thing at a time, allow "unknown", and re-check after changing the judge's model. Known biases include favouring [longer answers and certain positions](https://arxiv.org/abs/2306.05685).
 
+### Sample: a judge you can test
+
+```python
+from typing import Literal
+
+from pydantic import BaseModel
+
+from labs.common import ScriptedModel, call, structured
+
+
+class Verdict(BaseModel):
+    """Does the reply claim only what the source supports?"""
+
+    reason: str                                 # first, so it reasons before deciding
+    verdict: Literal["pass", "fail", "unknown"]
+
+
+def fake_judge(messages, tools):                # replace with get_model(...) when live
+    supported = "30 days" in messages[-1].text.split("REPLY:")[1]
+    return call("Verdict", reason="compared the limits", verdict="pass" if supported else "fail")
+
+
+def judge(source: str, reply: str) -> str:
+    model = structured(ScriptedModel(policy=fake_judge), Verdict)
+    return model.invoke(f"SOURCE: {source}\nREPLY: {reply}").verdict
+
+
+labelled = [("Return it within 30 days.", "pass"), ("You have 90 days.", "fail")]
+source = "Returns are accepted for 30 days."
+bad = [reply for reply, human in labelled if human == "fail"]
+assert sum(judge(source, reply) == "fail" for reply in bad) / len(bad) == 1.0   # bad answers caught
+```
+
+**Scenario.** A travel company's judge passed 96% of replies, and everyone was pleased. Someone then labelled 100 by hand and found 15 bad ones. The judge had caught 4. It was asked "is this reply good?", and polite replies looked good. Asking instead "does it state a price or date that is not in the source?" gave it something it could check. (Invented figures.)
+
 ## Evals can be wrong too
 
 Anthropic describes a model scoring 42% on a benchmark. After fixing over-strict grading, unclear tasks and tasks that could not be reproduced, it scored [95%](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents). If a score surprises you, read the transcripts before changing the model.

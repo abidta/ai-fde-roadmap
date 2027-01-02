@@ -1,4 +1,5 @@
 import asyncio
+import warnings
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -16,7 +17,7 @@ from labs import (
     lab09_evals,
     lab10_prompt_injection,
 )
-from labs.common import ScriptedModel, call
+from labs.common import ScriptedModel, call, get_model, structured
 
 
 def test_lab01_extracts_ticket():
@@ -76,3 +77,19 @@ def test_lab10_only_the_unsafe_tool_leaks():
 def test_scripted_model_works_with_checkpointer():
     assert ScriptedModel(policy=lambda m, t: call("x")).invoke("hi").tool_calls
     assert lab05_langgraph_basics.build(InMemorySaver())
+
+
+def test_lab04_query_with_no_matching_word_returns_nothing():
+    r = lab04_rag.Retriever(lab04_rag.DOCS, lab04_rag.TrigramEmbeddings())
+    assert r.keyword("damged pacel") == []
+
+
+@pytest.mark.parametrize("name", ["anthropic:claude-sonnet-5-6", "openai:any-model"])
+def test_live_models_use_native_structured_output(name, monkeypatch):
+    """Building the request must not fall back to unforced tool calling, which only warns."""
+    monkeypatch.setenv("MODEL", name)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "not-a-key")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        structured(get_model(lab01_first_call.policy), lab01_first_call.Ticket)

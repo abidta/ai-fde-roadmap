@@ -63,6 +63,8 @@ JavaScript experience counts. In an October 2026 analysis of 260 FDE roles, Pyth
 | 12 | Interrupts, durability, parallel work | Labs 6 and 7 |
 | 13 | MCP, connecting to real systems | Lab 8, then a server for an API you use |
 
+**Also work through:** [worked examples](docs/13-worked-examples.md) 3 and 6.
+
 **Checkpoint.** Kill your process while a graph waits for approval. Restart it, approve, and show that the action happened exactly once.
 
 ## Phase 4: Evals, security, production (weeks 14-18)
@@ -75,6 +77,8 @@ JavaScript experience counts. In an October 2026 analysis of 260 FDE roles, Pyth
 | 15 | LLM judges, CI gates | Lab 9, then measure a judge against your own labels |
 | 16 | Prompt injection, least privilege | Lab 10, then attack your own agent |
 | 17-18 | Deployment, tracing, cost, rollout | The [capstone](capstone/README.md) and its exercises |
+
+**Also work through:** [worked examples](docs/13-worked-examples.md) 1, 2 and 5, and [reviewing AI pull requests](docs/14-reviewing-prs.md). From here on, open a pull request for every change to your own project and use the checklist.
 
 **Checkpoint.** A colleague can break your prompt in a pull request and CI stops it. You can say which failure categories your evals do not cover.
 
@@ -91,6 +95,8 @@ This phase separates you from other candidates. Many people can build a demo. Ev
 | 21 | Rollout and handoff | A working version they use without you in the room |
 
 Find a real user: a local shop, a clinic, a charity, or a team at your current job. Get permission before you touch their data.
+
+**Also work through:** [worked example 4](docs/13-worked-examples.md#example-4-deciding-what-to-automate).
 
 **Checkpoint.** Someone who is not your friend used it twice without being asked.
 

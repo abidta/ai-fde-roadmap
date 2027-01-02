@@ -41,6 +41,19 @@ Watch the slowest 5% of requests (p95) as well as the average. Those are the one
 
 Measure **cost per completed task**, not per call. A cheap model that fails and needs a person can cost more overall.
 
+```python
+def cost_per_task(model_cost: float, success_rate: float, human_cost: float) -> float:
+    """Every attempt costs money. Failures also cost a person's time."""
+    return model_cost + (1 - success_rate) * human_cost
+
+
+cheap = cost_per_task(model_cost=0.01, success_rate=0.80, human_cost=4.00)
+strong = cost_per_task(model_cost=0.06, success_rate=0.93, human_cost=4.00)
+assert round(cheap, 2) == 0.81 and round(strong, 2) == 0.34
+```
+
+**Scenario.** With these invented figures, the model that costs six times more per call is less than half the price per finished task. The result depends on what a failure costs, so measure that first. If nobody had to fix the failures, the cheap model would win.
+
 Set a limit per request, per user and per day, with alerts before you reach them.
 
 ## Hosting
@@ -95,6 +108,7 @@ In 2025 its chief executive said the focus on cost had [lowered quality](https:/
 1. Work through the capstone exercises.
 2. Stop the model provider in the middle of a run by blocking the network. What does the user see?
 3. Work out cost per completed task for your own project, including human time on failures.
+4. Run [the outage example](../examples/provider_outage.py), then read [its explanation](13-worked-examples.md#example-5-surviving-a-provider-outage).
 
 **You are ready to move on when** someone else can operate your system using only the runbook.
 

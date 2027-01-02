@@ -91,7 +91,10 @@ class Retriever:
         return sorted(range(len(scores)), key=lambda i: -scores[i])
 
     def keyword(self, q: str) -> list[int]:
-        return self._rank([self.bm25.score(q, i) for i in range(len(self.docs))])
+        # Drop documents that share no word with the query. Without this, a query that
+        # matches nothing still returns every document, in meaningless file order.
+        scores = [self.bm25.score(q, i) for i in range(len(self.docs))]
+        return [i for i in self._rank(scores) if scores[i] > 0]
 
     def vector(self, q: str) -> list[int]:
         qv = self.embeddings.embed_query(q)

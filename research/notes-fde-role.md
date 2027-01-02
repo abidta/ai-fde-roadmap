@@ -1,6 +1,6 @@
 # Forward Deployed Engineer (FDE): role and job market, as of 2026-12-28
 
-**READ THIS FIRST - provenance.** No page was opened directly. The session's network settings blocked WebFetch (tried: newsletter.pragmaticengineer.com, fortune.com, reveliolabs.com, blog.palantir.com) and shell access to Greenhouse/Ashby/Lever APIs. EVERY finding below is therefore **[snippet]**: it comes from search-engine extracts/summaries of the linked page. Wording may be paraphrase; do not present it as a verified direct quote. No posting was confirmed still open, and several are up to ~1 year old. FT, WSJ, NYT, Business Insider and Reddit are also closed to the search tool; their numbers are second-hand.
+**Read this first.** No page was opened directly. The research environment's network blocked access (tried: newsletter.pragmaticengineer.com, fortune.com, reveliolabs.com, blog.palantir.com) and shell access to Greenhouse/Ashby/Lever APIs. EVERY finding below is therefore **[snippet]**: it comes from search-engine extracts/summaries of the linked page. Wording may be paraphrase; do not present it as a verified direct quote. No posting was confirmed still open, and several are up to ~1 year old. FT, WSJ, NYT, Business Insider and Reddit are also closed to the search tool; their numbers are second-hand.
 
 Source tags: **P** = primary (employer/own data); **R** = reputable secondary; **A** = independent analysis of postings, method not audited; **S** = SEO/vendor/interview-prep with something to sell; **C** = anonymous candidate/forum anecdote.
 

@@ -23,7 +23,7 @@ requires = ["setuptools>=70"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["labs", "labs.data", "capstone", "capstone.evals"]
+packages = ["examples", "labs", "labs.data", "capstone", "capstone.evals"]
 
 [tool.setuptools.package-data]
 "labs.data" = ["*.json"]

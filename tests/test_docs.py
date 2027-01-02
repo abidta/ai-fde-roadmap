@@ -27,7 +27,8 @@ def slug(heading: str) -> str:
 def test_internal_links_resolve():
     broken = []
     for page in PAGES:
-        for link in re.findall(r"\]\(([^)\s]+)\)", page.read_text(encoding="utf-8")):
+        prose = re.sub(r"^```.*?^```", "", page.read_text(encoding="utf-8"), flags=re.DOTALL | re.MULTILINE)
+        for link in re.findall(r"\]\(([^)\s]+)\)", prose):
             if link.startswith(("http", "mailto:")):
                 continue
             path, _, anchor = link.partition("#")

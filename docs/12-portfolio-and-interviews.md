@@ -110,6 +110,8 @@ Prepare five true ones: an unclear problem you made clear, a serious mistake, a 
 
 Read the duties, not the title. Use the questions in [chapter 1](01-what-is-an-fde.md#questions-to-ask-an-employer).
 
+For practice before applying, explain one [worked example](13-worked-examples.md) aloud in five minutes, then answer: "What breaks first at 100 times the volume?"
+
 ## Keep learning
 
 | Resource | For |
@@ -122,4 +124,4 @@ Read the duties, not the title. Use the questions in [chapter 1](01-what-is-an-f
 | [Pragmatic Engineer on FDEs](https://newsletter.pragmaticengineer.com/p/forward-deployed-engineers) | The job, from inside |
 | [Reflections on Palantir](https://nabeelqu.substack.com/p/reflections-on-palantir) | The original culture |
 
-Back to the [roadmap](../ROADMAP.md)
+Next: [Worked examples](13-worked-examples.md)

@@ -35,13 +35,16 @@ class ApprovalIn(BaseModel):
 
 def _tokens(name: str) -> dict[str, str]:
     """Parse 'token:identity,token:identity'. An unset variable means nobody gets in."""
-    return dict(pair.split(":", 1) for pair in os.getenv(name, "").split(",") if ":" in pair)
+    pairs = [pair.strip().partition(":") for pair in os.getenv(name, "").split(",")]
+    return {token: identity for token, _, identity in pairs if token and identity}
 
 
 def _identify(variable: str, authorization: str) -> str:
-    given = authorization.removeprefix("Bearer ").encode()
+    scheme, _, given = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not given:
+        raise HTTPException(401, "Missing bearer token")
     for token, identity in _tokens(variable).items():
-        if secrets.compare_digest(token.encode(), given):
+        if secrets.compare_digest(token.encode(), given.encode()):
             return identity
     raise HTTPException(401, "Invalid token")
 
@@ -57,7 +60,7 @@ def approver(authorization: str = Header("")) -> str:
 def create_app(db_path: str, today: date | None = None) -> FastAPI:
     app = FastAPI(title="Copperpot support agent")
     saver = SqliteSaver(sqlite3.connect(db_path, check_same_thread=False))
-    store = Store(db_path)
+    store = Store(db_path, today)
 
     def agent():
         return build_agent(store, today or date.today(), saver)
@@ -84,14 +87,38 @@ def create_app(db_path: str, today: date | None = None) -> FastAPI:
 
     @app.post("/tickets")
     def create_ticket(body: TicketIn, customer_id: str = Depends(customer)):
-        return run({"customer_id": customer_id, "message": body.message}, str(uuid.uuid4()))
+        ticket_id = str(uuid.uuid4())
+        return run({"ticket_id": ticket_id, "customer_id": customer_id, "message": body.message}, ticket_id)
+
+    @app.get("/approvals")
+    def list_approvals(_: str = Depends(approver)):
+        """Everything a manager needs to decide. Show `message` as plain text: a customer wrote it."""
+        return store.pending_approvals()
 
     @app.post("/tickets/{ticket_id}/approval")
     def decide_ticket(ticket_id: str, body: ApprovalIn, by: str = Depends(approver)):
         snapshot = agent().get_state({"configurable": {"thread_id": ticket_id}})
         if "approve" not in snapshot.next:
             raise HTTPException(409, "This ticket is not waiting for approval")
-        return run(Command(resume={"approved": body.approved, "by": by}), ticket_id)
+        # Save the decision before acting on it. If two managers answer at once, the database
+        # keeps the first, and the graph is only ever resumed with that one.
+        decision = store.record_decision(ticket_id, body.approved, by)
+        if bool(decision["approved"]) != body.approved:
+            raise HTTPException(409, f"Already decided by {decision['decided_by']}")
+        return carry_out(decision)
+
+    def carry_out(decision: dict) -> dict:
+        ticket_id = decision["ticket_id"]
+        waiting = agent().get_state({"configurable": {"thread_id": ticket_id}}).next
+        resume = Command(resume={"approved": bool(decision["approved"]), "by": decision["decided_by"]})
+        # None means "continue from the last saved step", for a crash after the approval step.
+        result = run(resume if "approve" in waiting else None, ticket_id)
+        store.complete_approval(ticket_id)
+        return result
+
+    # Finish any decision that was saved but not carried out before the last shutdown.
+    for decision in store.unfinished_decisions():
+        carry_out(decision)
 
     return app
 

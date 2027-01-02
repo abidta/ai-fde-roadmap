@@ -9,7 +9,7 @@ from typing import Literal
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from labs.common import banner, call, get_model
+from labs.common import banner, call, get_model, structured
 
 EMAIL = "Hi, order A-1002 arrived with a cracked lid. I need a replacement before Friday! - Priya"
 
@@ -33,7 +33,7 @@ def policy(messages, tools):
 def extract(email: str) -> Ticket:
     # The schema is the contract. If the model returns the wrong shape, this raises
     # here instead of corrupting a database three systems later.
-    return get_model(policy).with_structured_output(Ticket).invoke(
+    return structured(get_model(policy), Ticket).invoke(
         [SystemMessage("Extract a support ticket from the email."), HumanMessage(email)]
     )
 
