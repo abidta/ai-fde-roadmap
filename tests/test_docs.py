@@ -28,6 +28,7 @@ def test_internal_links_resolve():
     broken = []
     for page in PAGES:
         prose = re.sub(r"^```.*?^```", "", page.read_text(encoding="utf-8"), flags=re.DOTALL | re.MULTILINE)
+        prose = re.sub(r"`[^`\n]+`", "", prose)  # code is not a link
         for link in re.findall(r"\]\(([^)\s]+)\)", prose):
             if link.startswith(("http", "mailto:")):
                 continue
